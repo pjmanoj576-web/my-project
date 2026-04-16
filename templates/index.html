@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ATS Resume Analyzer</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+</head>
+<body>
+
+<header>
+  <div class="logo">⚡ ATS<span>Match</span></div>
+  <p class="tagline">AI-Powered Resume · Job Description Analyzer</p>
+</header>
+
+<main>
+  <!-- INPUT SECTION -->
+  <section class="input-grid" id="inputSection">
+
+    <!-- Resume Panel -->
+    <div class="card" id="resumeCard">
+      <h2>📄 Your Resume</h2>
+
+      <div class="tab-bar">
+        <button class="tab active" onclick="switchTab('upload')">Upload PDF</button>
+        <button class="tab" onclick="switchTab('paste')">Paste Text</button>
+      </div>
+
+      <div id="uploadTab">
+        <div class="drop-zone" id="dropZone" onclick="document.getElementById('resumeFile').click()">
+          <div class="drop-icon">☁️</div>
+          <p>Drop your PDF here or <u>click to browse</u></p>
+          <span id="fileName" class="file-name"></span>
+        </div>
+        <input type="file" id="resumeFile" accept=".pdf" style="display:none" onchange="handleFile(this)" />
+      </div>
+
+      <div id="pasteTab" style="display:none">
+        <textarea id="resumeText" placeholder="Paste your resume text here..." rows="12"></textarea>
+      </div>
+    </div>
+
+    <!-- JD Panel -->
+    <div class="card" id="jdCard">
+      <h2>💼 Job Description</h2>
+      <textarea id="jdText" placeholder="Paste the full job description here..." rows="18"></textarea>
+    </div>
+
+  </section>
+
+  <div class="analyze-wrap">
+    <button class="btn-analyze" id="analyzeBtn" onclick="runAnalysis()">
+      <span id="btnText">🔍 Analyze Match</span>
+      <span id="btnLoader" style="display:none">Analyzing...</span>
+    </button>
+  </div>
+
+  <!-- RESULTS SECTION -->
+  <section id="results" style="display:none">
+
+    <div class="results-header">
+      <h2>Analysis Results</h2>
+      <div id="overallBadge" class="overall-badge"></div>
+    </div>
+
+    <!-- Score Cards -->
+    <div class="score-grid">
+      <div class="score-card" id="sc-overall">
+        <div class="score-label">Overall ATS Score</div>
+        <div class="score-ring-wrap">
+          <svg class="score-ring" viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="40" class="ring-bg"/>
+            <circle cx="50" cy="50" r="40" class="ring-fill" id="ring-overall"/>
+          </svg>
+          <div class="score-num" id="val-overall">0</div>
+        </div>
+      </div>
+      <div class="score-card">
+        <div class="score-label">Skills Match</div>
+        <div class="bar-wrap"><div class="bar" id="bar-skills"></div></div>
+        <div class="bar-val" id="val-skills">0%</div>
+      </div>
+      <div class="score-card">
+        <div class="score-label">Content Relevance</div>
+        <div class="bar-wrap"><div class="bar" id="bar-content"></div></div>
+        <div class="bar-val" id="val-content">0%</div>
+      </div>
+      <div class="score-card">
+        <div class="score-label">Education Match</div>
+        <div class="bar-wrap"><div class="bar" id="bar-edu"></div></div>
+        <div class="bar-val" id="val-edu">0%</div>
+      </div>
+    </div>
+
+    <!-- Keywords -->
+    <div class="kw-grid">
+      <div class="card kw-card">
+        <h3>✅ Matched Keywords</h3>
+        <div id="matchedKeywords" class="kw-list"></div>
+      </div>
+      <div class="card kw-card">
+        <h3>❌ Missing Keywords</h3>
+        <div id="missingKeywords" class="kw-list"></div>
+      </div>
+    </div>
+
+    <!-- Suggestions -->
+    <div class="card suggestions-card">
+      <h3>💡 Recommendations</h3>
+      <ul id="suggestionsList"></ul>
+    </div>
+
+    <!-- Experience Note -->
+    <div class="card exp-card">
+      <h3>🧠 Experience Analysis</h3>
+      <p id="expNote"></p>
+    </div>
+
+    <div class="analyze-wrap">
+      <button class="btn-reset" onclick="resetForm()">↺ Analyze Another</button>
+    </div>
+
+  </section>
+</main>
+
+<footer>Built with Flask &amp; Python · No data stored · Privacy-first</footer>
+
+<script>
+  let selectedFile = null;
+  let activeTab = 'upload';
+
+  function switchTab(tab) {
+    activeTab = tab;
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    event.target.classList.add('active');
+    document.getElementById('uploadTab').style.display = tab === 'upload' ? 'block' : 'none';
+    document.getElementById('pasteTab').style.display = tab === 'paste' ? 'block' : 'none';
+  }
+
+  function handleFile(input) {
+    if (input.files[0]) {
+      selectedFile = input.files[0];
+      document.getElementById('fileName').textContent = '📎 ' + selectedFile.name;
+      document.getElementById('dropZone').classList.add('has-file');
+    }
+  }
+
+  // Drag & drop
+  const dz = document.getElementById('dropZone');
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault(); dz.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f && f.name.endsWith('.pdf')) {
+      selectedFile = f;
+      document.getElementById('fileName').textContent = '📎 ' + f.name;
+      dz.classList.add('has-file');
+    }
+  });
+
+  async function runAnalysis() {
+    const jd = document.getElementById('jdText').value.trim();
+    if (!jd) { alert('Please enter a job description.'); return; }
+
+    const formData = new FormData();
+    formData.append('job_description', jd);
+
+    if (activeTab === 'upload' && selectedFile) {
+      formData.append('resume_file', selectedFile);
+    } else {
+      const rt = document.getElementById('resumeText').value.trim();
+      if (!rt) { alert('Please upload a PDF or paste resume text.'); return; }
+      formData.append('resume_text', rt);
+    }
+
+    setLoading(true);
+
+    try {
+      const res = await fetch('/analyze', { method: 'POST', body: formData });
+      const data = await res.json();
+      if (data.error) { alert('Error: ' + data.error); setLoading(false); return; }
+      displayResults(data);
+    } catch (err) {
+      alert('Request failed. Make sure Flask is running.');
+    }
+    setLoading(false);
+  }
+
+  function setLoading(on) {
+    document.getElementById('btnText').style.display = on ? 'none' : 'inline';
+    document.getElementById('btnLoader').style.display = on ? 'inline' : 'none';
+    document.getElementById('analyzeBtn').disabled = on;
+  }
+
+  function displayResults(d) {
+    document.getElementById('inputSection').style.display = 'none';
+    document.querySelector('.analyze-wrap').style.display = 'none';
+    document.getElementById('results').style.display = 'block';
+
+    // Overall score ring
+    animateRing('ring-overall', d.overall_score);
+    animateCounter('val-overall', d.overall_score, '%');
+
+    // Badge
+    const badge = document.getElementById('overallBadge');
+    badge.textContent = d.rating.label;
+    badge.className = 'overall-badge badge-' + d.rating.cls;
+
+    // Bars
+    animateBar('bar-skills', 'val-skills', d.skill_score);
+    animateBar('bar-content', 'val-content', d.content_score);
+    animateBar('bar-edu', 'val-edu', d.education_score);
+
+    // Keywords
+    const mkw = document.getElementById('matchedKeywords');
+    mkw.innerHTML = d.matched_skills.length
+      ? d.matched_skills.map(k => `<span class="tag tag-match">${k}</span>`).join('')
+      : '<em>No common skill keywords found.</em>';
+
+    const mskw = document.getElementById('missingKeywords');
+    mskw.innerHTML = d.missing_skills.length
+      ? d.missing_skills.map(k => `<span class="tag tag-miss">${k}</span>`).join('')
+      : '<em>No missing keywords — great!</em>';
+
+    // Suggestions
+    const ul = document.getElementById('suggestionsList');
+    ul.innerHTML = d.suggestions.map(s => `<li>${s}</li>`).join('');
+
+    // Experience
+    document.getElementById('expNote').textContent = d.experience_note;
+
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function animateBar(barId, valId, pct) {
+    const bar = document.getElementById(barId);
+    const val = document.getElementById(valId);
+    const cls = pct >= 80 ? 'excellent' : pct >= 60 ? 'good' : pct >= 40 ? 'fair' : 'poor';
+    bar.className = 'bar bar-' + cls;
+    setTimeout(() => { bar.style.width = pct + '%'; val.textContent = Math.round(pct) + '%'; }, 100);
+  }
+
+  function animateCounter(id, target, suffix = '') {
+    const el = document.getElementById(id);
+    let cur = 0;
+    const step = target / 50;
+    const t = setInterval(() => {
+      cur = Math.min(cur + step, target);
+      el.textContent = Math.round(cur) + suffix;
+      if (cur >= target) clearInterval(t);
+    }, 20);
+  }
+
+  function animateRing(id, pct) {
+    const circle = document.getElementById(id);
+    const circumference = 2 * Math.PI * 40;
+    circle.style.strokeDasharray = circumference;
+    const offset = circumference - (pct / 100) * circumference;
+    const cls = pct >= 80 ? '#22c55e' : pct >= 60 ? '#3b82f6' : pct >= 40 ? '#f59e0b' : '#ef4444';
+    circle.style.stroke = cls;
+    setTimeout(() => { circle.style.strokeDashoffset = offset; }, 100);
+  }
+
+  function resetForm() {
+    document.getElementById('results').style.display = 'none';
+    document.getElementById('inputSection').style.display = 'grid';
+    document.querySelector('.analyze-wrap').style.display = 'flex';
+    document.getElementById('jdText').value = '';
+    document.getElementById('resumeText').value = '';
+    document.getElementById('fileName').textContent = '';
+    document.getElementById('dropZone').classList.remove('has-file');
+    selectedFile = null;
+  }
+</script>
+</body>
+</html>
